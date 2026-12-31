@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+  <meta name="theme-color" content="#05090c">
+  <title>T-744 · Workroom tag tracker</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="stage" id="stage">
+    <video id="camera" playsinline muted autoplay></video>
+    <canvas id="overlay" aria-hidden="true"></canvas>
+
+    <header class="topbar">
+      <div class="brand">
+        <span class="dot"></span>
+        <span>T-744 · WORKROOM TAG</span>
+      </div>
+      <div id="statusPill" class="pill" role="status" aria-live="polite">SEARCHING</div>
+    </header>
+
+    <div id="message" class="message" role="alert" hidden></div>
+
+    <button id="startBtn" class="start" type="button">Start camera</button>
+
+    <section class="panel" aria-live="polite">
+      <div class="code-line">
+        <div class="code-block">
+          <span class="label">DECODED CODE</span>
+          <span id="codeValue" class="code-value">–</span>
+        </div>
+        <div class="bits-block">
+          <span class="label">4-BIT</span>
+          <span id="codeBits" class="code-bits">----</span>
+        </div>
+      </div>
+      <div class="id-row">
+        <span class="label">TAG ID</span>
+        <code id="tagId">no tag</code>
+      </div>
+      <div id="detail" class="detail">Point the back camera at the workroom square tag</div>
+      <div class="hint">Tag 5 reads 0101 · Tag 6 reads 0110 · hold steady to lock</div>
+    </section>
+  </main>
+
+  <script src="engine/tag-finder.js"></script>
+  <script src="engine/lock.js"></script>
+  <script src="engine/app.js"></script>
+</body>
+</html>
