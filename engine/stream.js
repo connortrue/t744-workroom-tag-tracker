@@ -19,7 +19,7 @@
   if (typeof module === "object" && module.exports) {
     module.exports = api;
   } else {
-    root.PoseStream = api.PoseStream;
+    root.PoseStream = api;
     root.PoseSender = api.HttpSender;
   }
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
