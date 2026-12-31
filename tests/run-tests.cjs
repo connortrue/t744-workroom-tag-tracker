@@ -4,9 +4,16 @@
  */
 "use strict";
 
+const fs = require("fs");
 const path = require("path");
-const TagFinder = require(path.join(__dirname, "..", "public", "engine", "tag-finder.js"));
-const LockTracker = require(path.join(__dirname, "..", "public", "engine", "lock.js")).LockTracker;
+// Locally the engine sits in public/engine; on the gh-pages branch it sits in engine/.
+function engineFile(name) {
+  const root = path.join(__dirname, "..");
+  const local = path.join(root, "public", "engine", name);
+  return fs.existsSync(local) ? local : path.join(root, "engine", name);
+}
+const TagFinder = require(engineFile("tag-finder.js"));
+const LockTracker = require(engineFile("lock.js")).LockTracker;
 
 let passed = 0;
 let failed = 0;
