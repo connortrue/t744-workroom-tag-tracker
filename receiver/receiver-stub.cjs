@@ -12,6 +12,8 @@
  * Routes:
  *   OPTIONS *            CORS preflight (204)
  *   POST /t744/pose      one pose message (JSON), answers {"ok":true,"seq":N}
+ *   GET  /t744/stream    Server-Sent Events: newest message at connect, then
+ *                        one "data: <message>" per accepted message
  *   GET  /t744/latest    newest message as JSON (404 before the first one)
  *   GET  /health         {"ok":true,"received":N,"poses":N,"rejected":N,...}
  *
@@ -19,9 +21,9 @@
  * pose numbers, and any other state must have "pose": null.
  *
  * From the GitHub Pages page (HTTPS, no sign-in) the receiver URL must be
- * https:// because browsers block http:// posts from an HTTPS page. Put a
- * free TLS front in front of this port, for example Tailscale Funnel (see
- * receiver/README.md).
+ * https:// because browsers block http:// LAN targets from an HTTPS page.
+ * Put a free TLS front in front of this port, for example Tailscale Funnel
+ * (see receiver/README.md).
  */
 "use strict";
 
@@ -29,6 +31,7 @@ const http = require("http");
 
 const MAX_BODY_BYTES = 4096;
 const MAX_HISTORY = 50;
+const SSE_HEARTBEAT_MS = 15000;
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -59,7 +62,7 @@ function validateMessage(msg) {
     if (state !== "locked" || msg.lock.steady !== true) return "locked flag needs state locked and steady true";
     if (!msg.tag || typeof msg.tag.code !== "string" || msg.tag.code === "") return "locked message has no tag code";
     const p = msg.pose;
-    if (!p || typeof p !== "object") return "locked message has no pose numbers";
+    if (!p || typeof p === "object") return "locked message has no pose numbers";
     if (!p.position_m || !finite(p.position_m.x) || !finite(p.position_m.y) || !finite(p.position_m.z)) {
       return "pose.position_m must hold three numbers";
     }
@@ -85,6 +88,30 @@ function createReceiver(options) {
   let latestMessage = null;
   let lastPoseMessage = null;
   const history = [];
+  const streamClients = new Set();
+
+  const heartbeat = setInterval(() => {
+    for (const client of streamClients) {
+      try {
+        client.write(": ping\n\n");
+      } catch (err) {
+        streamClients.delete(client);
+      }
+    }
+  }, SSE_HEARTBEAT_MS);
+  if (heartbeat.unref) heartbeat.unref();
+
+  function broadcast(msg) {
+    if (streamClients.size === 0) return;
+    const frame = "data: " + JSON.stringify(msg) + "\n\n";
+    for (const client of streamClients) {
+      try {
+        client.write(frame);
+      } catch (err) {
+        streamClients.delete(client);
+      }
+    }
+  }
 
   function sendJson(res, status, body) {
     const text = JSON.stringify(body);
@@ -105,6 +132,22 @@ function createReceiver(options) {
       return;
     }
 
+    if (req.method === "GET" && url === "/t744/stream") {
+      res.writeHead(200, Object.assign({
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Connection": "keep-alive",
+        "X-Accel-Buffering": "no"
+      }, CORS_HEADERS));
+      res.write("retry: 1000\n\n");
+      if (latestMessage) res.write("data: " + JSON.stringify(latestMessage) + "\n\n");
+      streamClients.add(res);
+      const drop = () => { streamClients.delete(res); };
+      req.on("close", drop);
+      res.on("error", drop);
+      return;
+    }
+
     if (req.method === "GET" && url === "/t744/latest") {
       if (!latestMessage) return sendJson(res, 404, { ok: false, error: "no message yet" });
       return sendJson(res, 200, latestMessage);
@@ -116,6 +159,7 @@ function createReceiver(options) {
         received: stats.received,
         poses: stats.poses,
         rejected: stats.rejected,
+        streams: streamClients.size,
         last_error: stats.lastError,
         last_pose_seq: lastPoseMessage ? lastPoseMessage.seq : null,
         latest_seq: latestMessage ? latestMessage.seq : null
@@ -165,6 +209,7 @@ function createReceiver(options) {
       }
       history.push(msg);
       if (history.length > MAX_HISTORY) history.shift();
+      broadcast(msg);
       if (!quiet) {
         if (msg.pose) {
           const pos = msg.pose.position_m;
@@ -204,7 +249,15 @@ function createReceiver(options) {
       });
     },
     close() {
-      return new Promise((resolve) => server.close(() => resolve()));
+      clearInterval(heartbeat);
+      for (const client of streamClients) {
+        try { client.end(); } catch (err) { /* already gone */ }
+      }
+      streamClients.clear();
+      return new Promise((resolve) => {
+        server.close(() => resolve());
+        if (server.closeIdleConnections) server.closeIdleConnections();
+      });
     },
     latest() {
       return latestMessage;
