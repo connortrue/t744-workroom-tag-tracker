@@ -5,7 +5,14 @@
  */
 "use strict";
 
+const fs = require("fs");
 const path = require("path");
+// Locally the engine sits in public/engine; on the gh-pages branch it sits in engine/.
+function engineFile(name) {
+  const root = path.join(__dirname, "..");
+  const local = path.join(root, "public", "engine", name);
+  return fs.existsSync(local) ? local : path.join(root, "engine", name);
+}
 
 let TagFinder, LockTracker, TagPose, PoseStream, HttpSender, receiverModule;
 const loadErrors = [];
@@ -17,10 +24,10 @@ function need(name, fn) {
     return null;
   }
 }
-TagFinder = need("tag-finder.js", () => require(path.join(__dirname, "..", "public", "engine", "tag-finder.js")));
-LockTracker = need("lock.js", () => require(path.join(__dirname, "..", "public", "engine", "lock.js")));
-TagPose = need("pose.js", () => require(path.join(__dirname, "..", "public", "engine", "pose.js")));
-PoseStream = need("stream.js", () => require(path.join(__dirname, "..", "public", "engine", "stream.js")));
+TagFinder = need("tag-finder.js", () => require(engineFile("tag-finder.js")));
+LockTracker = need("lock.js", () => require(engineFile("lock.js")));
+TagPose = need("pose.js", () => require(engineFile("pose.js")));
+PoseStream = need("stream.js", () => require(engineFile("stream.js")));
 receiverModule = need("receiver-stub.cjs", () => require(path.join(__dirname, "..", "receiver", "receiver-stub.cjs")));
 
 if (loadErrors.length > 0) {
@@ -418,20 +425,19 @@ function detectAndPose(frame, opts) {
 // C2. Browser-style load: no module object, globals must be set
 // =====================================================================
 {
-  const fs = require("fs");
   const vm = require("vm");
-  function loadAsBrowserScript(relPath, extra) {
-    const code = fs.readFileSync(path.join(__dirname, "..", relPath), "utf8");
+  function loadAsBrowserScript(absPath, extra) {
+    const code = fs.readFileSync(absPath, "utf8");
     const sandbox = Object.assign({ console: console }, extra || {});
     sandbox.globalThis = sandbox;
     sandbox.self = sandbox;
-    vm.runInNewContext(code, sandbox, { filename: relPath });
+    vm.runInNewContext(code, sandbox, { filename: absPath });
     return sandbox;
   }
-  const poseBox = loadAsBrowserScript("public/engine/pose.js");
+  const poseBox = loadAsBrowserScript(engineFile("pose.js"));
   check(poseBox.TagPose && typeof poseBox.TagPose.poseFromTag === "function" && typeof poseBox.TagPose.poseFromCorners === "function",
     "browser load: pose.js sets globalThis.TagPose with poseFromTag", typeof poseBox.TagPose);
-  const streamBox = loadAsBrowserScript("public/engine/stream.js");
+  const streamBox = loadAsBrowserScript(engineFile("stream.js"));
   check(streamBox.PoseStream && typeof streamBox.PoseStream.buildMessage === "function",
     "browser load: stream.js sets globalThis.PoseStream with buildMessage", typeof streamBox.PoseStream);
   check(typeof streamBox.PoseSender === "function" && streamBox.PoseSender === streamBox.PoseStream.HttpSender,
