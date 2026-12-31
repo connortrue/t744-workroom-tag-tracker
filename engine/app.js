@@ -1,4 +1,4 @@
-/* T-744 step 1: camera loop, overlay outline, decoded code and lock UI. */
+/* T-744: camera loop, overlay outline, decoded code, lock UI, pose and pose stream. */
 (function () {
   "use strict";
 
@@ -15,17 +15,60 @@
   var detailEl = document.getElementById("detail");
   var startBtn = document.getElementById("startBtn");
   var messageEl = document.getElementById("message");
+  var poseDist = document.getElementById("poseDist");
+  var posePos = document.getElementById("posePos");
+  var poseAng = document.getElementById("poseAng");
+  var poseConf = document.getElementById("poseConf");
+  var receiverInput = document.getElementById("receiverUrl");
+  var sendStatus = document.getElementById("sendStatus");
 
   var stream = null;
   var running = false;
   var lastProcess = 0;
   var lastResult = null;
+  var lastPose = null;
   var mapper = null;
   var lock = new LockTracker({ minHits: 3, maxMisses: 2, holdMs: 700 });
 
   // Limit the processed frame to keep plain JS fast on a phone.
   var MAX_PROCESS_SIDE = 480;
   var PROCESS_INTERVAL_MS = 90;
+
+  // Pose settings: 63 mm tag side (T-406 square inner card tag) and an assumed
+  // field of view over the long frame side (the browser reports no focal
+  // length for getUserMedia). ?fov=68 changes the assumed degrees.
+  var TAG_SIDE_M = 0.063;
+  var fovDeg = 65;
+  var seq = 0;
+  var lastSentPose = false;
+  var sender = new PoseSender({ url: "" });
+
+  function queryParam(name) {
+    try {
+      var params = new URLSearchParams(window.location.search);
+      return params.get(name);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  var fovParam = parseFloat(queryParam("fov"));
+  if (fovParam > 20 && fovParam < 120) fovDeg = fovParam;
+
+  function normalizeReceiverUrl(raw) {
+    var text = String(raw || "").trim();
+    if (text === "") return "";
+    if (!/^https?:\/\//i.test(text)) text = "https://" + text;
+    try {
+      var parsed = new URL(text);
+      if (parsed.pathname === "" || parsed.pathname === "/") {
+        parsed.pathname = "/t744/pose";
+      }
+      return parsed.toString();
+    } catch (err) {
+      return text;
+    }
+  }
 
   function setMessage(text, isError) {
     messageEl.textContent = text || "";
@@ -61,6 +104,47 @@
 
   function setTextIfChanged(el, text) {
     if (el.textContent !== text) el.textContent = text;
+  }
+
+  function signed(v, digits) {
+    var text = Number(v).toFixed(digits);
+    return v >= 0 ? "+" + text : text;
+  }
+
+  function renderPose(state) {
+    var p = lastPose && lastPose.ok && state.state === "locked" ? lastPose.pose : null;
+    if (p) {
+      poseDist.textContent = p.distance_m.toFixed(2) + " m";
+      posePos.textContent = signed(p.position_m.x, 3) + " " + signed(p.position_m.y, 3) + " " + signed(p.position_m.z, 3);
+      poseAng.textContent = Math.round(p.orientation_deg.yaw) + "° " + Math.round(p.orientation_deg.pitch) + "° " + Math.round(p.orientation_deg.roll) + "°";
+      poseConf.textContent = Math.round(lastPose.confidence * 100) + "%";
+    } else {
+      poseDist.textContent = "–";
+      posePos.textContent = "–";
+      poseAng.textContent = "–";
+      poseConf.textContent = state.locked && lastPose && !lastPose.ok ? "no pose" : "–";
+    }
+  }
+
+  function renderSendStatus() {
+    var text;
+    var isError = false;
+    var url = sender.url;
+    if (!url) {
+      text = "Not sending · enter a receiver URL";
+    } else if (window.isSecureContext && /^http:\/\//i.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)/i.test(url)) {
+      text = "Not sending · this https page needs an https:// receiver";
+      isError = true;
+    } else if (sender.lastError) {
+      text = "Send error: " + sender.lastError + " · " + sender.sent + " sent";
+      isError = true;
+    } else if (sender.sent > 0) {
+      text = "Sending · " + sender.sent + " sent" + (lastSentPose ? " · pose" : " · status only");
+    } else {
+      text = "Sending · waiting for the first frame";
+    }
+    setTextIfChanged(sendStatus, text);
+    sendStatus.className = "send-status" + (isError ? " error" : (sender.sent > 0 && !sender.lastError && url ? " ok" : ""));
   }
 
   function renderState(state) {
@@ -120,19 +204,21 @@
     setTextIfChanged(statusPill, text);
 
     if (tag) {
-      codeValue.textContent = tag.code;
-      codeBits.textContent = tag.binary;
-      tagIdEl.textContent = tag.tagId;
+      setTextIfChanged(codeValue, tag.code);
+      setTextIfChanged(codeBits, tag.binary);
+      setTextIfChanged(tagIdEl, tag.tagId);
       var extra = Math.round(tag.widthPx) + " px side";
       if (held) extra += " · held for a moment";
       else if (!locked) extra += " · locking " + state.hits + "/" + lock.minHits;
-      detailEl.textContent = extra;
+      setTextIfChanged(detailEl, extra);
     } else if (state.state === "searching") {
-      codeValue.textContent = "–";
-      codeBits.textContent = "----";
-      tagIdEl.textContent = "no tag";
-      detailEl.textContent = "Point the back camera at the workroom square tag";
+      setTextIfChanged(codeValue, "–");
+      setTextIfChanged(codeBits, "----");
+      setTextIfChanged(tagIdEl, "no tag");
+      setTextIfChanged(detailEl, "Point the back camera at the workroom square tag");
     }
+    renderPose(state);
+    renderSendStatus();
   }
 
   function processFrame(now) {
@@ -162,6 +248,30 @@
     mapper = makeMapper(vw, vh, ww, wh);
     var state = lock.update(result.tags, ww, wh, now);
     lastResult = state;
+
+    // Pose only from a locked tag. The stream message keeps pose null in every
+    // other lock state, so no pose numbers go out unless the lock is steady.
+    lastPose = null;
+    if (state.state === "locked" && state.locked && state.tag) {
+      try {
+        lastPose = TagPose.poseFromTag(state.tag, ww, wh, { fovDeg: fovDeg, sideM: TAG_SIDE_M });
+      } catch (err) {
+        lastPose = { ok: false, reason: "pose error: " + (err && err.message ? err.message : String(err)), pose: null, confidence: 0 };
+      }
+    }
+    seq++;
+    var msg = PoseStream.buildMessage({
+      state: state,
+      pose: lastPose,
+      camera: { width: ww, height: wh, fovDeg: fovDeg, focalSource: "assumed" },
+      sideM: TAG_SIDE_M,
+      seq: seq,
+      nowMs: Date.now()
+    });
+    lastSentPose = !!(msg.pose && msg.lock.locked);
+    if (sender.url) {
+      sender.send(msg).then(renderSendStatus);
+    }
     renderState(state);
   }
 
@@ -203,6 +313,7 @@
       running = true;
       lock.reset();
       lastResult = null;
+      lastPose = null;
       startBtn.hidden = true;
       resizeOverlay();
       setMessage("Camera is on. Hold the blue square tag in view.", false);
@@ -221,6 +332,21 @@
     }
   }
 
+  function applyReceiverUrl(raw, save) {
+    var url = normalizeReceiverUrl(raw);
+    sender.setUrl(url);
+    if (save) {
+      try {
+        if (url) window.localStorage.setItem("t744.receiverUrl", url);
+        else window.localStorage.removeItem("t744.receiverUrl");
+      } catch (err) { /* private mode: keep the URL for this page only */ }
+    }
+    if (url && receiverInput.value !== url) receiverInput.value = url;
+    renderSendStatus();
+  }
+
+  receiverInput.addEventListener("change", function () { applyReceiverUrl(receiverInput.value, true); });
+  receiverInput.addEventListener("blur", function () { applyReceiverUrl(receiverInput.value, true); });
   startBtn.addEventListener("click", startCamera);
   window.addEventListener("resize", resizeOverlay);
   window.addEventListener("orientationchange", function () { setTimeout(resizeOverlay, 150); });
@@ -233,7 +359,15 @@
     }
   });
 
+  // Receiver URL: ?recv= wins, then the last URL saved on this phone.
+  var initialRecv = queryParam("recv");
+  if (!initialRecv) {
+    try { initialRecv = window.localStorage.getItem("t744.receiverUrl") || ""; } catch (err) { initialRecv = ""; }
+  }
+  if (initialRecv) applyReceiverUrl(initialRecv, false);
+
   resizeOverlay();
+  renderSendStatus();
   // Try to open the camera immediately; the button stays as the manual retry.
   if (window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
     startCamera();
