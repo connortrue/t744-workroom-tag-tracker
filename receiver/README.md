@@ -5,6 +5,13 @@ the workroom square tag, locks on it, estimates the phone pose, and sends a
 small JSON message for each processed camera frame (about 11 per second) to a
 receiver URL entered on the page.
 
+The engine side is the viewer page
+(https://connortrue.github.io/t744-workroom-tag-tracker/viewer/). It reads the
+same messages from the same receiver and moves a small workroom scene (tag card
+on the wall, shelf with three boxes) with the phone pose: turn the phone and
+the view turns, tilt it and the world tips, move closer and the boxes grow.
+The viewer shows the pose numbers in a live readout.
+
 ## Transport: one JSON message per HTTPS POST
 
 - Method: `POST`, `Content-Type: application/json`, CORS preflight `OPTIONS`
@@ -59,11 +66,43 @@ Routes:
 | --- | --- | --- |
 | `/t744/pose` | `POST` | `200 {"ok":true,"seq":N}`, `400` broken JSON, `413` over 4096 bytes, `422` bad message |
 | `/t744/pose` | `OPTIONS` | `204` with CORS headers |
+| `/t744/stream` | `GET` | Server-Sent Events: `retry`, the newest message at connect, then one `data: <message>` per accepted message; `: ping` every 15 s |
 | `/t744/latest` | `GET` | newest message, `404` before the first one |
-| `/health` | `GET` | counters: `received`, `poses`, `rejected`, `last_pose_seq`, `latest_seq` |
+| `/health` | `GET` | counters: `received`, `poses`, `rejected`, `streams`, `last_pose_seq`, `latest_seq` |
+
+## Engine side: how the viewer reads the stream
+
+- The viewer is a static page (GitHub Pages) and asks for the receiver URL
+  once: `?recv=https://…ts.net` or the field on the page. It is the same base
+  URL the phone uses where it says RECEIVER URL.
+- It opens `GET <base>/t744/stream` with `EventSource` (Server-Sent Events).
+  If SSE fails or is not available it falls back to polling
+  `GET <base>/t744/latest` every 100 ms.
+- Each message is checked: version 1, type `t744.pose`, numeric `seq`; a
+  sequence number already seen is dropped.
+- Only a message where `lock.locked` is true, `lock.steady` is true and `pose`
+  holds numbers moves the scene camera. A held, acquiring, searching or stale
+  message leaves the view frozen and the pose numbers show `–`. The lock pill
+  then says `LIVE · HOLD`, `LIVE · NO LOCK` or `LIVE · STALE`.
+- No message for more than 1.5 s is stale (`LIVE · STALE`). The scene camera
+  uses the same assumed 65 degree field of view over the long side as the
+  tracker (`?fov=` changes it).
+- The viewer page uses no library and no network call except the receiver.
+
+Start both on the PC in two lines (the first downloads the receiver script
+from GitHub Pages, so no repo checkout is needed):
+
+```
+curl -fsSL https://connortrue.github.io/t744-workroom-tag-tracker/receiver/receiver-stub.cjs -o receiver-stub.cjs && node receiver-stub.cjs --port 8086 --host 127.0.0.1
+tailscale funnel 8086
+```
+
+Then open the viewer on the PC, enter the funnel URL (`https://<machine>.<tailnet>.ts.net/`),
+and enter the same URL as RECEIVER URL on the phone tracker page.
 
 `createReceiver({quiet:true})` and `validateMessage(msg)` are exported for the
-engine to reuse. The stub is tested by `tests/run-step2-tests.cjs`.
+engine to reuse. The stub is tested by `tests/run-step2-tests.cjs` and
+`tests/run-step3-tests.cjs`.
 
 ## Message format, version 1
 
@@ -106,7 +145,7 @@ engine to reuse. The stub is tested by `tests/run-step2-tests.cjs`.
 | `seq` | whole number, counts up per processed frame from page start |
 | `t_ms` | phone clock, milliseconds since 1970-01-01 UTC |
 | `lock.state` | `acquiring`, `locked`, `held` or `searching` |
-| `lock.locked` | true for `locked` and `held` (the lock still shows on screen) |
+| `lock.locked` | true only for `locked` (steady lock); `held`, `acquiring` and `searching` send false |
 | `lock.steady` | true only for `locked`: 3 or more steady frames with one code |
 | `lock.hits` | steady frames in the current lock |
 | `tag.code`, `tag.binary`, `tag.id` | decoded 4-bit code as hex, bits and full tag id; `null` when no tag is seen |
