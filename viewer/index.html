@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#05090c">
+  <title>T-744 · Workroom viewer</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="stage" id="stage">
+    <canvas id="view" aria-label="Workroom desk scene driven by the phone pose"></canvas>
+
+    <header class="topbar">
+      <div class="brand">
+        <span class="dot"></span>
+        <span>T-744 · WORKROOM VIEWER · DESK PROJECT</span>
+      </div>
+      <div id="statusPill" class="pill" role="status" aria-live="polite">NO LINK</div>
+    </header>
+
+    <div id="message" class="message" role="alert" hidden></div>
+
+    <section class="panel" aria-live="polite">
+      <div class="link-row">
+        <label class="label" for="receiverUrl">RECEIVER URL · SAME AS THE PHONE</label>
+        <div class="link-input">
+          <input id="receiverUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off"
+                 spellcheck="false" placeholder="https://…ts.net">
+          <button id="connectBtn" type="button">Connect</button>
+        </div>
+        <div id="linkStatus" class="link-status">Not connected · enter the receiver URL</div>
+        <div id="phoneHint" class="phone-hint">Phone: open the tracker page and enter the same receiver URL.</div>
+      </div>
+
+      <div class="grid">
+        <div class="cell">
+          <span class="label">LOCK</span>
+          <span id="lockState" class="val">–</span>
+        </div>
+        <div class="cell">
+          <span class="label">SEQ</span>
+          <span id="seqVal" class="val">–</span>
+        </div>
+        <div class="cell">
+          <span class="label">DISTANCE</span>
+          <span id="poseDist" class="val">–</span>
+        </div>
+        <div class="cell">
+          <span class="label">X · Y · Z (m)</span>
+          <span id="posePos" class="val">–</span>
+        </div>
+        <div class="cell">
+          <span class="label">YAW · PITCH · ROLL (°)</span>
+          <span id="poseAng" class="val">–</span>
+        </div>
+        <div class="cell">
+          <span class="label">CONFIDENCE</span>
+          <span id="poseConf" class="val">–</span>
+        </div>
+        <div class="cell">
+          <span class="label">AGE</span>
+          <span id="ageVal" class="val">–</span>
+        </div>
+        <div class="cell">
+          <span class="label">RATE</span>
+          <span id="rateVal" class="val">–</span>
+        </div>
+      </div>
+
+      <div class="hint">
+        <a href="../">Open the tracker page (phone camera)</a> · the tag card on the wall is the anchor.
+        The scene moves only while the phone lock is locked and steady.
+      </div>
+    </section>
+  </main>
+
+  <script src="pose-view.js"></script>
+  <script src="link.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
