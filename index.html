@@ -40,12 +40,41 @@
         <code id="tagId">no tag</code>
       </div>
       <div id="detail" class="detail">Point the back camera at the workroom square tag</div>
-      <div class="hint">Tag 5 reads 0101 · Tag 6 reads 0110 · hold steady to lock</div>
+
+      <div class="pose-grid">
+        <div class="pose-cell">
+          <span class="label">DISTANCE</span>
+          <span id="poseDist" class="pose-val">–</span>
+        </div>
+        <div class="pose-cell">
+          <span class="label">X · Y · Z (m)</span>
+          <span id="posePos" class="pose-val">–</span>
+        </div>
+        <div class="pose-cell">
+          <span class="label">YAW · PITCH · ROLL (°)</span>
+          <span id="poseAng" class="pose-val">–</span>
+        </div>
+        <div class="pose-cell">
+          <span class="label">CONFIDENCE</span>
+          <span id="poseConf" class="pose-val">–</span>
+        </div>
+      </div>
+
+      <div class="recv-row">
+        <label class="label" for="receiverUrl">RECEIVER URL · HTTPS POST</label>
+        <input id="receiverUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off"
+               spellcheck="false" placeholder="https://…/t744/pose">
+        <div id="sendStatus" class="send-status">Not sending · enter a receiver URL</div>
+      </div>
+
+      <div class="hint">Tag 5 reads 0101 · Tag 6 reads 0110 · pose is sent only while locked</div>
     </section>
   </main>
 
   <script src="engine/tag-finder.js"></script>
   <script src="engine/lock.js"></script>
+  <script src="engine/pose.js"></script>
+  <script src="engine/stream.js"></script>
   <script src="engine/app.js"></script>
 </body>
 </html>
