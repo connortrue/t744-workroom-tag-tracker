@@ -44,16 +44,20 @@ function finite(v) {
   return typeof v === "number" && isFinite(v);
 }
 
+function isObject(v) {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+
 /**
  * Check one message. Returns "" when the message is good, or a plain reason.
  * Exported so the engine can reuse the same rules.
  */
 function validateMessage(msg) {
-  if (!msg || typeof msg !== "object" || Array.isArray(msg)) return "message must be a JSON object";
+  if (!isObject(msg)) return "message must be a JSON object";
   if (msg.v !== 1) return "unsupported version: expected v 1";
   if (msg.type !== "t744.pose") return "unsupported type: expected t744.pose";
   if (!finite(msg.seq) || !finite(msg.t_ms)) return "seq and t_ms must be numbers";
-  if (!msg.lock || typeof msg.lock !== "object") return "lock object is missing";
+  if (!isObject(msg.lock)) return "lock object is missing";
   const state = msg.lock.state;
   if (typeof state !== "string" || state === "") return "lock.state is missing";
   if (!finite(msg.confidence) || msg.confidence < 0 || msg.confidence > 1) return "confidence must be 0..1";
@@ -62,7 +66,7 @@ function validateMessage(msg) {
     if (state !== "locked" || msg.lock.steady !== true) return "locked flag needs state locked and steady true";
     if (!msg.tag || typeof msg.tag.code !== "string" || msg.tag.code === "") return "locked message has no tag code";
     const p = msg.pose;
-    if (!p || typeof p !== "object") return "locked message has no pose numbers";
+    if (!isObject(p)) return "locked message has no pose numbers";
     if (!p.position_m || !finite(p.position_m.x) || !finite(p.position_m.y) || !finite(p.position_m.z)) {
       return "pose.position_m must hold three numbers";
     }
