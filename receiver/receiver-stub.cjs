@@ -21,9 +21,9 @@
  * pose numbers, and any other state must have "pose": null.
  *
  * From the GitHub Pages page (HTTPS, no sign-in) the receiver URL must be
- * https:// because browsers block http:// LAN targets from an HTTPS page.
- * Put a free TLS front in front of this port, for example Tailscale Funnel
- * (see receiver/README.md).
+ * https:// because browsers block http:// posts from an HTTPS page. Put a
+ * free TLS front in front of this port, for example Tailscale Funnel (see
+ * receiver/README.md).
  */
 "use strict";
 
