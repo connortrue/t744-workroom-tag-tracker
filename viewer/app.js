@@ -83,6 +83,11 @@
     updateUi();
   }
 
+  function transportLabel(st) {
+    if (!st.transport || st.transport === "none") return "Live";
+    return "Live over " + st.transport.toUpperCase();
+  }
+
   function updateStatus() {
     var st = link.state();
     var stale = st.status === "live" && link.isStale(Date.now());
@@ -127,10 +132,10 @@
       line = "Receiver offline (" + (st.lastError || "no answer") + ") · retrying " + st.endpoints.base;
       lineCls = " error";
     } else if (stale) {
-      line = "Live over " + st.transport.toUpperCase() + " · no message for more than a second";
+      line = transportLabel(st) + " · no message for more than a second";
       lineCls = " warn";
     } else {
-      line = "Live over " + st.transport.toUpperCase() + " · " + st.received + " messages";
+      line = transportLabel(st) + " · " + st.received + " messages";
       lineCls = " ok";
     }
     setText(linkStatus, line);
