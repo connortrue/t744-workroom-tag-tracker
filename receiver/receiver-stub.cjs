@@ -21,9 +21,9 @@
  * pose numbers, and any other state must have "pose": null.
  *
  * From the GitHub Pages page (HTTPS, no sign-in) the receiver URL must be
- * https:// because browsers block http:// posts from an HTTPS page. Put a
- * free TLS front in front of this port, for example Tailscale Funnel (see
- * receiver/README.md).
+ * https:// because browsers block http:// LAN targets from an HTTPS page.
+ * Put a free TLS front in front of this port, for example Tailscale Funnel
+ * (see receiver/README.md).
  */
 "use strict";
 
@@ -62,7 +62,7 @@ function validateMessage(msg) {
     if (state !== "locked" || msg.lock.steady !== true) return "locked flag needs state locked and steady true";
     if (!msg.tag || typeof msg.tag.code !== "string" || msg.tag.code === "") return "locked message has no tag code";
     const p = msg.pose;
-    if (!p || typeof p === "object") return "locked message has no pose numbers";
+    if (!p || typeof p !== "object") return "locked message has no pose numbers";
     if (!p.position_m || !finite(p.position_m.x) || !finite(p.position_m.y) || !finite(p.position_m.z)) {
       return "pose.position_m must hold three numbers";
     }
